@@ -143,6 +143,42 @@ POSES = {
     },
 }
 
+
+# ---- Absolute target for A (arms 90° roll, elbows 90°, legs straight, waist 0) ----
+PI_2 = np.pi * 0.5
+
+# Absolute pose for A: legs straight; waist 0; arms 90° out; elbows 90°; wrists neutral.
+ABS_POSE_A = {
+    # Legs (all zero = straight)
+    J.LeftHipPitch: 0.0,  J.LeftHipRoll: 0.0,  J.LeftHipYaw: 0.0,  J.LeftKnee: 0.0,
+    J.LeftAnklePitch: 0.0, J.LeftAnkleRoll: 0.0,
+    J.RightHipPitch: 0.0, J.RightHipRoll: 0.0, J.RightHipYaw: 0.0, J.RightKnee: 0.0,
+    J.RightAnklePitch: 0.0, J.RightAnkleRoll: 0.0,
+
+    # Waist (neutral)
+    J.WaistYaw: 0.0,
+    J.WaistRoll: 0.0,      # ignored if not present (23-DOF / locked)
+    J.WaistPitch: 0.0,     # ignored if not present (23-DOF / locked)
+
+    # Arms: roll ±90°, elbows +90°, everything else 0
+    J.LeftShoulderPitch: 0.0,
+    J.LeftShoulderRoll:  +PI_2,
+    J.LeftShoulderYaw:   0.0,
+    J.LeftElbow:         +PI_2,
+    J.LeftWristRoll:     0.0,
+    J.LeftWristPitch:    0.0,   # ignored on 23-DOF
+    J.LeftWristYaw:      0.0,   # ignored on 23-DOF
+
+    J.RightShoulderPitch: 0.0,
+    J.RightShoulderRoll:  -PI_2,
+    J.RightShoulderYaw:   0.0,
+    J.RightElbow:         +PI_2,
+    J.RightWristRoll:     0.0,
+    J.RightWristPitch:    0.0,  # ignored on 23-DOF
+    J.RightWristYaw:      0.0,  # ignored on 23-DOF
+}
+
+
 # ---------------- Model joint masks ----------------------------------
 # 29DOF: everything up to index 28 is valid.
 VALID_29 = set(range(29))
@@ -245,7 +281,7 @@ class Controller:
                 self._bias({J.WaistRoll: -WAIST_ROLL_STEP})
 
             # Poses
-            if key_test(self.keys, "A"): self._activate_pose("TPOSE")
+            if key_test(self.keys, "A"): self._activate_abs_pose_A()
             if key_test(self.keys, "B"): self._activate_pose("YPOSE")
             if key_test(self.keys, "X"): self._activate_pose("WAVE_BOTH_BASE")
 
@@ -278,39 +314,42 @@ class Controller:
                 self.des_q[i] = float(self.low_state.motor_state[i].q)
 
             if self.enabled:
-                # ankles from sticks (only if valid)
-                if J.LeftAnklePitch   in self.valid and J.LeftAnklePitch   < self.num_cmd:
-                    self.des_q[J.LeftAnklePitch] += ANKLE_PITCH_SCALE * self.ly
-                if J.LeftAnkleRoll    in self.valid and J.LeftAnkleRoll    < self.num_cmd:
-                    self.des_q[J.LeftAnkleRoll]  += ANKLE_ROLL_SCALE  * self.lx
-                if J.RightAnklePitch  in self.valid and J.RightAnklePitch  < self.num_cmd:
-                    self.des_q[J.RightAnklePitch]+= ANKLE_PITCH_SCALE * self.ry
-                if J.RightAnkleRoll   in self.valid and J.RightAnkleRoll   < self.num_cmd:
-                    self.des_q[J.RightAnkleRoll] += ANKLE_ROLL_SCALE  * self.rx
+                is_abs_A = (self.active_pose == "ABS_A")
 
-                # knees offset
-                if J.LeftKnee in self.valid and J.LeftKnee < self.num_cmd:
-                    self.des_q[J.LeftKnee]  += self.knee_offset
-                if J.RightKnee in self.valid and J.RightKnee < self.num_cmd:
-                    self.des_q[J.RightKnee] += self.knee_offset
+                # --- ankles from sticks ---
+                if not is_abs_A:
+                    if J.LeftAnklePitch in self.valid and J.LeftAnklePitch < self.num_cmd:
+                        self.des_q[J.LeftAnklePitch] += ANKLE_PITCH_SCALE * self.ly
+                    if J.LeftAnkleRoll  in self.valid and J.LeftAnkleRoll  < self.num_cmd:
+                        self.des_q[J.LeftAnkleRoll]  += ANKLE_ROLL_SCALE  * self.lx
+                    if J.RightAnklePitch in self.valid and J.RightAnklePitch < self.num_cmd:
+                        self.des_q[J.RightAnklePitch]+= ANKLE_PITCH_SCALE * self.ry
+                    if J.RightAnkleRoll  in self.valid and J.RightAnkleRoll  < self.num_cmd:
+                        self.des_q[J.RightAnkleRoll] += ANKLE_ROLL_SCALE  * self.rx
 
-                # pose blend
+                # --- knees offset ---
+                if not is_abs_A:
+                    if J.LeftKnee in self.valid and J.LeftKnee < self.num_cmd:
+                        self.des_q[J.LeftKnee]  += self.knee_offset
+                    if J.RightKnee in self.valid and J.RightKnee < self.num_cmd:
+                        self.des_q[J.RightKnee] += self.knee_offset
+
+                # --- pose blending ---
                 if self.active_pose is not None:
                     self.pose_alpha = clamp(self.pose_alpha + CTRL_DT/POSE_BLEND_TIME, 0.0, 1.0)
                     for j in range(self.num_cmd):
                         if (j in self.valid) and self.pose_target[j] != 0.0:
                             self.des_q[j] += self.pose_target[j] * self.pose_alpha
 
-                    # dynamic wrists for wave
+                    # dynamic wrists only for wave (not for ABS_A)
                     if self.active_pose == "WAVE_BOTH_BASE":
                         amp, freq = 0.6, 1.0
                         oscL = amp*np.sin(2*np.pi*freq*self.t + 0.0) * self.pose_alpha
                         oscR = amp*np.sin(2*np.pi*freq*self.t + np.pi) * self.pose_alpha
-                        # prefer wrist yaw if valid (29DOF), else use wrist roll (23DOF has roll)
-                        JL = J.LeftWristYaw  if (J.LeftWristYaw  in self.valid and J.LeftWristYaw  < self.num_cmd) \
-                             else (J.LeftWristRoll  if (J.LeftWristRoll  in self.valid and J.LeftWristRoll  < self.num_cmd) else None)
+                        JL = J.LeftWristYaw if (J.LeftWristYaw in self.valid and J.LeftWristYaw < self.num_cmd) \
+                            else (J.LeftWristRoll if (J.LeftWristRoll in self.valid and J.LeftWristRoll < self.num_cmd) else None)
                         JR = J.RightWristYaw if (J.RightWristYaw in self.valid and J.RightWristYaw < self.num_cmd) \
-                             else (J.RightWristRoll if (J.RightWristRoll in self.valid and J.RightWristRoll < self.num_cmd) else None)
+                            else (J.RightWristRoll if (J.RightWristRoll in self.valid and J.RightWristRoll < self.num_cmd) else None)
                         if JL is not None: self.des_q[JL] += oscL
                         if JR is not None: self.des_q[JR] += oscR
 
@@ -357,6 +396,22 @@ class Controller:
                 time.sleep(1.0)
         except KeyboardInterrupt:
             print("\nBye.")
+
+
+    def _activate_abs_pose_A(self):
+        """Blend to the exact example pose (absolute), skipping invalid joints."""
+        if self.low_state is None or self.num_cmd is None:
+            return
+        self.active_pose = "ABS_A"
+        self.pose_alpha  = 0.0
+        self.pose_target[:] = 0.0
+        for j, q_target in ABS_POSE_A.items():
+            if j < self.num_cmd and (j in self.valid):
+                q_meas = float(self.low_state.motor_state[j].q)
+                self.pose_target[j] = q_target - q_meas  # absolute → delta to hit target exactly
+        print("[POSE] A: absolute T-pose (arms ±90° roll, elbows +90°, legs straight, waist 0)")
+
+
 
 def main():
     ap = argparse.ArgumentParser()
