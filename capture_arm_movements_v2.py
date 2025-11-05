@@ -123,6 +123,12 @@ def parse_args():
         default=5.0,
         help="Logging rate in Hz (default: 5.0)",
     )
+    parser.add_argument(
+        "--domain",
+        type=int,
+        default=1,
+        help="DDS domain ID (default: 1)",
+    )
     return parser.parse_args()
 
 
@@ -134,17 +140,18 @@ def main():
     signal.signal(signal.SIGINT, sigint_handler)
 
     print(
-        f"[INFO] iface={args.iface} outfile={args.outfile} rate={args.rate:.1f} Hz",
+        f"[INFO] iface={args.iface} outfile={args.outfile} rate={args.rate:.1f} Hz domain={args.domain}",
         flush=True,
     )
 
     # Init DDS
+    # Same procedure as other scripts:
+    #   - No CLI args at all -> ChannelFactoryInitialize()
+    #   - With any args      -> ChannelFactoryInitialize(domain, iface)
     if len(sys.argv) == 1:
-        # No CLI arguments at all -> use internal defaults
         ChannelFactoryInitialize()
     else:
-        # Any CLI args (e.g. --iface, --outfile, --rate) -> keep previous behavior
-        ChannelFactoryInitialize(0, args.iface)
+        ChannelFactoryInitialize(args.domain, args.iface)
 
     # Subscribe to rt/lowstate
     sub = ChannelSubscriber(TOPIC_STATE, LowState_)
