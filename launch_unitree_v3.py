@@ -69,22 +69,27 @@ POLICY_CONFIG = os.path.join(
     "g1_policy_only.yaml",
 )
 
+# Python executable (use g1 venv)
+PYTHON = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "g1", "bin", "python3")
+if not os.path.isfile(PYTHON):
+    PYTHON = "/home/raisebox/Projects/unitree-g1-gangnam-style/g1/bin/python3"
+
 # Define the processes to run: (cwd, argv list, logfile name)
 PROCS: List[Tuple[str, List[str], str]] = [
     (
         MUJOCO_CWD,
-        ["python3", MUJOCO_SCRIPT, "--scene", "scene_23dof.xml"],
+        [PYTHON, MUJOCO_SCRIPT, "--scene", "scene_23dof.xml"],
         "unitree_mujoco.log",
     ),
     (
         EXTRAS_CWD,
-        ["python3", EXTRAS_SCRIPT],
+        [PYTHON, EXTRAS_SCRIPT],
         "odommodestate_bridge.log",
     ),
     (
         GYM_CWD,
         [
-            "python3",
+            PYTHON,
             POLICY_SCRIPT,
             "--config",
             POLICY_CONFIG,
